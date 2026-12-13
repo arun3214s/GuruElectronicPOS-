@@ -1,33 +1,46 @@
-# Guru Electronic POS — Android + Supabase Cloud Sync
+# Guru Electronic POS — Android + Supabase
 
-This is the source project recovered from the user's previous Guru Electronic POS work. It includes an Android WebView shell, POS interface, local cache, Supabase Auth login, product synchronization, realtime product updates, Excel/CSV import, OCR-based price/stock list import, and a staff sale stock-decrement RPC.
+Android POS starter app for shared inventory between an owner and staff accounts.
 
-## Current implementation limits
-- Product price/stock/product metadata sync is implemented in the client.
-- Excel/CSV and OCR imports are available in the interface.
-- The current code stores its offline cache on each device. It does not yet provide a fully tested cross-device image-storage workflow for product photos.
-- The source ZIP is not a compiled APK. Owner/staff account provisioning and two-device testing are still required before production use.
+## Implemented in this repository
+- Android WebView application shell.
+- Supabase email/password sign-in.
+- Owner product create, edit and delete.
+- Staff product browsing and one-item sale action.
+- Realtime product change subscription.
+- Excel (.xlsx/.xls) and CSV spreadsheet import.
+- Product image URL field.
+- GitHub Actions debug APK build (no Android Studio required).
 
-## Supabase setup
-1. The existing Supabase project has been restored and is active. The `stores`, `profiles`, and `products` tables, row-level security policies, Realtime publication entry, and stock-decrement RPC have been deployed and verified. Do not run the schema again on this existing project.
-2. In Supabase Authentication → Users, create the owner and staff accounts using private credentials. Do not share passwords in chat.
-3. Copy each Auth user's UUID. In Supabase SQL Editor, create one store and one profile per account, using the same store UUID. Example SQL statements are at the bottom of `supabase_schema.sql`. Set the owner's role to `owner` and the staff member's role to `staff`.
-4. The app is preconfigured with this Supabase project URL and its public publishable key. Open More → Settings → Cloud sync and press Login.
-5. Sign in as the owner on one device, add a test product, then sign in as staff on a second device. Verify the product appears and owner price/stock changes update on the staff device.
+## Important setup status
+The Supabase project is configured in the app with its project URL and a public publishable key. The Supabase project was still restoring when this code was added, so its database schema and policies have **not yet been verified or deployed from this session**. Do not create owner/staff accounts or use this app with real stock until the schema is applied and tested.
 
-Never place a Supabase `service_role` or secret key in this Android app.
+After the Supabase project becomes healthy:
+1. Apply `supabase_schema.sql` once to the intended Supabase project using a migration.
+2. Verify the `stores`, `profiles`, and `products` tables, RLS policies, Realtime publication and `apply_sale_stock` RPC.
+3. In Supabase Authentication → Users, create one owner account and one staff account. Keep passwords private.
+4. Copy each Auth user's UUID. In Supabase SQL Editor, create one store and one profile per account, using the same store UUID. Example statements are at the bottom of `supabase_schema.sql`. Assign role `owner` to the owner and `staff` to the staff account.
+5. Install the APK on two test devices. Sign in as owner on one and staff on the other. Test add/edit/delete, realtime updates, spreadsheet import and stock decrement before real use.
 
-## Build an APK without Android Studio (GitHub Actions)
-1. Create a new private GitHub repository named `GuruElectronicPOS` and upload the contents of this folder (the files inside this folder, not the enclosing folder). Do not upload this project into an unrelated repository.
-2. Push the files to the `main` branch.
-3. Open the repository's Actions tab. Run **Build Guru Electronic POS APK** if it did not start automatically.
-4. Open the successful workflow run and download the `GuruElectronicPOS-debug-apk` artifact. Extract it to get `app-debug.apk`.
-5. Install that debug APK on your test phones. Both phones must use the same Supabase project and store, but different Auth accounts.
+Never put a Supabase `service_role` or secret key in the Android app. The publishable/anon key is intended for client apps and relies on correctly configured RLS.
 
-The workflow builds a debug/test APK. A signed release APK for distribution requires a signing key and a separate release build configuration. Keep the signing key private and backed up.
+## Build APK without Android Studio
+1. Open the repository's **Actions** tab.
+2. Select **Build Guru Electronic POS APK** and open the latest run.
+3. Wait for the run to finish successfully.
+4. Download the `GuruElectronicPOS-debug-apk` artifact and extract `app-debug.apk`.
+5. Install the debug APK on Android test devices.
 
-## Project files
+This workflow creates a debug/test APK, not a signed production release. A release build needs a securely managed signing key and additional release configuration.
+
+## Current limitations
+- Spreadsheet import supports XLSX, XLS and CSV with columns `name`, `price`, and `stock`; optional columns are `category`, `model`, `cost`, and `image_url`.
+- Product images are currently stored as URLs; direct image upload to Supabase Storage is not implemented.
+- Offline editing, receipt printing, barcode scanning, tax/invoice configuration and full sales history are not implemented.
+- The app has not yet passed a successful Android build or two-device end-to-end test. Do not treat it as production-ready until those checks pass.
+
+## Key files
 - `supabase_schema.sql` — database schema and row-level security
-- `app/src/main/assets/index.html` — POS user interface and cloud client
-- `app/src/main/java/.../MainActivity.kt` — Android WebView and file chooser
-- `.github/workflows/build-apk.yml` — cloud APK build workflow
+- `app/src/main/assets/index.html` — POS UI and Supabase client
+- `app/src/main/java/com/guruelectronic/pos/MainActivity.kt` — Android WebView and file picker
+- `.github/workflows/build-apk.yml` — cloud APK build
