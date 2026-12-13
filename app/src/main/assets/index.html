@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guru Electronic POS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f3f5f9}*{box-sizing:border-box}body{margin:0}.top{background:#14213d;color:white;padding:18px 20px}.top h1{margin:0;font-size:21px}.top p{margin:5px 0 0;color:#cbd5e1;font-size:13px}.wrap{max-width:900px;margin:18px auto;padding:0 14px}.card{background:white;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 12px #1720330d}.hidden{display:none!important}input,button{font:inherit}input{width:100%;padding:12px;border:1px solid #d5dbe6;border-radius:9px;margin:5px 0 10px}button{border:0;border-radius:9px;padding:11px 14px;background:#2457d6;color:white;font-weight:600;margin:4px 4px 4px 0}button.secondary{background:#e8edf7;color:#24324b}button.danger{background:#b42318}button:disabled{opacity:.5}label{font-size:13px;font-weight:600;color:#48556b}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.product{border:1px solid #e2e7ef;border-radius:10px;padding:12px;margin:8px 0}.product strong{display:block}.muted{color:#64748b;font-size:13px}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.status{padding:9px;border-radius:8px;background:#eef4ff;color:#23468b;font-size:13px;white-space:pre-wrap}.price{font-size:18px;font-weight:700;color:#0c766e}@media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{margin:10px auto}}
+</style>
+</head>
+<body>
+<header class="top"><h1>Guru Electronic POS</h1><p>Shared inventory • Owner & Staff</p></header>
+<main class="wrap">
+<div id="notice" class="status">Connecting to Guru Electronic cloud…</div>
+<section id="login" class="card">
+<h2>Sign in</h2><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Your account email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"><button id="loginBtn">Sign in</button>
+<p class="muted">Ask the store owner to create your account. Registration is managed by the owner.</p>
+</section>
+<section id="app" class="hidden">
+<div class="card row"><div><strong id="who">Signed in</strong><div id="role" class="muted"></div></div><button id="logout" class="secondary">Sign out</button></div>
+<section id="ownerPanel" class="card hidden">
+<h3 id="formTitle">Add product</h3>
+<div class="grid">
+<div><label>Product name *</label><input id="pname" placeholder="Product name"></div>
+<div><label>Category</label><input id="pcategory" placeholder="General"></div>
+<div><label>Model</label><input id="pmodel" placeholder="Model / SKU"></div>
+<div><label>Cost price</label><input id="pcost" type="number" min="0" step="0.01" placeholder="0"></div>
+<div><label>Selling price *</label><input id="pprice" type="number" min="0" step="0.01" placeholder="0"></div>
+<div><label>Stock quantity *</label><input id="pstock" type="number" min="0" step="1" placeholder="0"></div>
+</div>
+<label>Product image URL (optional)</label><input id="pimage" type="url" placeholder="https://…">
+<button id="saveProduct">Save product</button><button id="cancelEdit" class="secondary hidden">Cancel edit</button>
+<hr><h3>Import Excel / CSV</h3><p class="muted">Use columns: name, category, model, cost, price, stock. Imported rows are added to this store.</p>
+<input id="sheetFile" type="file" accept=".xlsx,.xls,.csv"><button id="importBtn" class="secondary">Import spreadsheet</button>
+</section>
+<div class="card"><div class="row"><h3>Inventory</h3><button id="refresh" class="secondary">Refresh</button></div><input id="search" placeholder="Search products…"><div id="products"></div></div>
+</section>
+</main>
+<script>
+const SUPABASE_URL="https://oondoxknrtfqbvkjbdjy.supabase.co";
+const SUPABASE_KEY="sb_publishable_MFUPNbg1SMkAIdOyenN5Yw_ZFCKJ2DK";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let currentUser=null,profile=null,items=[],editingId=null,channel=null;
+const $=id=>document.getElementById(id);
+function note(msg){$("notice").textContent=msg}
+function money(v){return "₹"+Number(v||0).toLocaleString("en-IN",{maximumFractionDigits:2})}
+function cleanForm(){["pname","pcategory","pmodel","pcost","pprice","pstock","pimage"].forEach(id=>$(id).value="");editingId=null;$("formTitle").textContent="Add product";$("saveProduct").textContent="Save product";$("cancelEdit").classList.add("hidden")}
+async function loadProducts(){
+ if(!profile)return;
+ const {data,error}=await client.from("products").select("*").eq("store_id",profile.store_id).order("name");
+ if(error){note("Could not load inventory: "+error.message);return}
+ items=data||[];renderProducts();note("Cloud connected • "+items.length+" products loaded.")
+}
+function renderProducts(){
+ const q=$("search").value.toLowerCase();
+ const filtered=items.filter(p=>[p.name,p.category,p.model].join(" ").toLowerCase().includes(q));
+ $("products").innerHTML=filtered.length?filtered.map(p=>`<article class="product"><div class="row"><div><strong>${esc(p.name)}</strong><div class="muted">${esc(p.category||"General")} • ${esc(p.model||"")}</div></div><div class="price">${money(p.price)}</div></div><div class="row"><span class="muted">Stock: <b>${Number(p.stock)}</b></span><span class="muted">Cost: ${money(p.cost)}</span></div>${p.image_url?`<div class="muted"><a href="${esc(p.image_url)}" target="_blank" rel="noopener">View image</a></div>`:""}<div class="row">${profile.role==="owner"?`<span><button class="secondary" onclick="editProduct('${esc(p.id)}')">Edit</button><button class="danger" onclick="deleteProduct('${esc(p.id)}')">Delete</button></span>`:""}<button onclick="sellOne('${esc(p.id)}')" ${Number(p.stock)<1?"disabled":""}>Sell 1</button></div></article>`).join(""):'<p class="muted">No products found. Owner can add products or import a spreadsheet.</p>'
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function startSession(user){
+ currentUser=user;
+ const {data,error}=await client.from("profiles").select("id,store_id,role,name").eq("id",user.id).single();
+ if(error||!data){note("Account is signed in, but its store profile is missing. Ask the owner to finish account setup.");return}
+ profile=data;$("login").classList.add("hidden");$("app").classList.remove("hidden");
+ $("who").textContent=data.name||user.email;$("role").textContent=data.role.toUpperCase()+" • Store inventory";
+ $("ownerPanel").classList.toggle("hidden",data.role!=="owner");
+ await loadProducts();
+ if(channel)await client.removeChannel(channel);
+ channel=client.channel("products-live").on("postgres_changes",{event:"*",schema:"public",table:"products",filter:"store_id=eq."+profile.store_id},()=>loadProducts()).subscribe();
+}
+$("loginBtn").onclick=async()=>{note("Signing in…");const {data,error}=await client.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error){note(error.message);return}await startSession(data.user)}
+$("logout").onclick=async()=>{if(channel)await client.removeChannel(channel);await client.auth.signOut();profile=null;currentUser=null;$("app").classList.add("hidden");$("login").classList.remove("hidden");note("Signed out.")}
+$("refresh").onclick=loadProducts;$("search").oninput=renderProducts;
+$("saveProduct").onclick=async()=>{
+ const name=$("pname").value.trim(),price=Number($("pprice").value),stock=Number($("pstock").value);
+ if(!name||$("pprice").value===""||$("pstock").value===""||price<0||stock<0){note("Enter a product name, valid price and stock.");return}
+ const row={store_id:profile.store_id,name,category:$("pcategory").value.trim()||"General",model:$("pmodel").value.trim(),cost:Number($("pcost").value||0),price,stock,image_url:$("pimage").value.trim()};
+ let result;
+ if(editingId)result=await client.from("products").update(row).eq("id",editingId).eq("store_id",profile.store_id);
+ else result=await client.from("products").insert({...row,id:crypto.randomUUID()});
+ if(result.error){note("Save failed: "+result.error.message);return}cleanForm();await loadProducts()
+}
+window.editProduct=id=>{const p=items.find(x=>x.id===id);if(!p)return;editingId=id;$("pname").value=p.name;$("pcategory").value=p.category||"";$("pmodel").value=p.model||"";$("pcost").value=p.cost||0;$("pprice").value=p.price;$("pstock").value=p.stock;$("pimage").value=p.image_url||"";$("formTitle").textContent="Edit product";$("saveProduct").textContent="Update product";$("cancelEdit").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}
+$("cancelEdit").onclick=cleanForm;
+window.deleteProduct=async id=>{if(!confirm("Delete this product?"))return;const {error}=await client.from("products").delete().eq("id",id).eq("store_id",profile.store_id);if(error)note(error.message);else await loadProducts()}
+window.sellOne=async id=>{const {error}=await client.rpc("apply_sale_stock",{p_store_id:profile.store_id,p_items:[{id,qty:1}]});if(error){note("Sale not completed: "+error.message);return}note("Sale recorded. Stock updated.");await loadProducts()}
+$("importBtn").onclick=async()=>{
+ const file=$("sheetFile").files[0];if(!file){note("Choose an Excel or CSV file first.");return}
+ try{const buf=await file.arrayBuffer(),book=XLSX.read(buf),rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:""});if(!rows.length){note("The spreadsheet has no data rows.");return}
+ const payload=rows.filter(r=>r.name&&r.price!==""&&r.stock!=="").map(r=>({id:crypto.randomUUID(),store_id:profile.store_id,name:String(r.name),category:String(r.category||"General"),model:String(r.model||""),cost:Number(r.cost||0),price:Number(r.price),stock:Number(r.stock),image_url:String(r.image_url||"")}));
+ if(!payload.length){note("No valid rows. Check the required name, price and stock columns.");return}
+ const {error}=await client.from("products").insert(payload);if(error){note("Import failed: "+error.message);return}note(payload.length+" products imported.");$("sheetFile").value="";await loadProducts()
+ }catch(e){note("Could not read spreadsheet: "+e.message)}
+}
+client.auth.getSession().then(({data})=>{if(data.session)startSession(data.session.user);else note("Ready. Sign in using your store account.")})
+</script>
+</body></html>
