@@ -1,4 +1,5 @@
 name: Build Guru Electronic POS APK
+# Rebuild after the spreadsheet importer update
 
 on:
   push:
