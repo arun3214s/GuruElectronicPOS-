@@ -32,7 +32,7 @@
 <label>Product image URL (optional)</label><input id="pimage" type="url" placeholder="https://…">
 <button id="saveProduct">Save product</button><button id="cancelEdit" class="secondary hidden">Cancel edit</button>
 <hr><h3>Import Excel / CSV</h3><p class="muted">Use columns: name, category, model, cost, price, stock. Imported rows are added to this store.</p>
-<input id="sheetFile" type="file" accept=".xlsx,.xls,.csv"><button id="importBtn" class="secondary">Import spreadsheet</button>
+<input id="sheetFile" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"><button id="importBtn" type="button" class="secondary">Import spreadsheet</button><p id="importStatus" class="status" role="status">Choose an XLS, XLSX or CSV file to import.</p>
 </section>
 <div class="card"><div class="row"><h3>Inventory</h3><button id="refresh" class="secondary">Refresh</button></div><input id="search" placeholder="Search products…"><div id="products"></div></div>
 </section>
@@ -85,14 +85,61 @@ window.editProduct=id=>{const p=items.find(x=>x.id===id);if(!p)return;editingId=
 $("cancelEdit").onclick=cleanForm;
 window.deleteProduct=async id=>{if(!confirm("Delete this product?"))return;const {error}=await client.from("products").delete().eq("id",id).eq("store_id",profile.store_id);if(error)note(error.message);else await loadProducts()}
 window.sellOne=async id=>{const {error}=await client.rpc("apply_sale_stock",{p_store_id:profile.store_id,p_items:[{id,qty:1}]});if(error){note("Sale not completed: "+error.message);return}note("Sale recorded. Stock updated.");await loadProducts()}
-$("importBtn").onclick=async()=>{
- const file=$("sheetFile").files[0];if(!file){note("Choose an Excel or CSV file first.");return}
- try{const buf=await file.arrayBuffer(),book=XLSX.read(buf),rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:""});if(!rows.length){note("The spreadsheet has no data rows.");return}
- const payload=rows.filter(r=>r.name&&r.price!==""&&r.stock!=="").map(r=>({id:crypto.randomUUID(),store_id:profile.store_id,name:String(r.name),category:String(r.category||"General"),model:String(r.model||""),cost:Number(r.cost||0),price:Number(r.price),stock:Number(r.stock),image_url:String(r.image_url||"")}));
- if(!payload.length){note("No valid rows. Check the required name, price and stock columns.");return}
- const {error}=await client.from("products").insert(payload);if(error){note("Import failed: "+error.message);return}note(payload.length+" products imported.");$("sheetFile").value="";await loadProducts()
- }catch(e){note("Could not read spreadsheet: "+e.message)}
+function importNote(message){$("importStatus").textContent=message;note(message)}
+function readFileAsArrayBuffer(file){
+ return new Promise((resolve,reject)=>{
+  if(typeof file.arrayBuffer==="function"){file.arrayBuffer().then(resolve).catch(reject);return}
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(reader.error||new Error("File could not be read by this device."));
+  reader.readAsArrayBuffer(file);
+ });
 }
+$("sheetFile").addEventListener("change",()=>{
+ const file=$("sheetFile").files&&$("sheetFile").files[0];
+ importNote(file?"Selected: "+file.name+" ("+Math.round(file.size/1024)+" KB). Tap Import spreadsheet.":"No file selected.");
+});
+$("importBtn").addEventListener("click",async()=>{
+ const button=$("importBtn"),file=$("sheetFile").files&&$("sheetFile").files[0];
+ if(!profile||profile.role!=="owner"){importNote("Only the store owner can import products.");return}
+ if(!file){importNote("Choose an Excel or CSV file first.");return}
+ if(!window.XLSX){importNote("Spreadsheet reader did not load. Check internet connection, close and reopen the app, then try again.");return}
+ const ext=file.name.split(".").pop().toLowerCase();
+ if(!["xlsx","xls","csv"].includes(ext)){importNote("Unsupported file. Choose XLS, XLSX or CSV.");return}
+ button.disabled=true;button.textContent="Importing…";importNote("Reading "+file.name+"…");
+ try{
+  const bytes=await readFileAsArrayBuffer(file);
+  const book=XLSX.read(bytes,{type:"array"});
+  if(!book.SheetNames||!book.SheetNames.length)throw new Error("No worksheet was found in this file.");
+  const sheet=book.Sheets[book.SheetNames[0]];
+  const rawRows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
+  if(!rawRows.length)throw new Error("The first sheet has no product rows.");
+  const rows=rawRows.map(row=>{
+   const normalized={};
+   Object.keys(row).forEach(key=>normalized[String(key).trim().toLowerCase().replace(/[\\s-]+/g,"_")]=row[key]);
+   return normalized;
+  });
+  const invalid=rows.filter(r=>!String(r.name||"").trim()||String(r.price).trim()===""||String(r.stock).trim()===""||!Number.isFinite(Number(r.price))||!Number.isFinite(Number(r.stock))||Number(r.price)<0||Number(r.stock)<0);
+  if(invalid.length)throw new Error(invalid.length+" row(s) have missing/invalid name, price or stock. Required headers: name, price, stock.");
+  const payload=rows.map(r=>({
+   id:crypto.randomUUID(),store_id:profile.store_id,name:String(r.name).trim(),
+   category:String(r.category||"General").trim(),model:String(r.model||"").trim(),
+   cost:Number(r.cost||0),price:Number(r.price),stock:Number(r.stock),
+   image_url:String(r.image_url||"").trim()
+  }));
+  importNote("Uploading "+payload.length+" product(s) to your store…");
+  const {error}=await client.from("products").insert(payload);
+  if(error)throw new Error(error.message);
+  $("sheetFile").value="";
+  importNote("Success: "+payload.length+" product(s) imported.");
+  await loadProducts();
+ }catch(e){
+  console.error("Guru POS spreadsheet import:",e);
+  importNote("Import failed: "+(e&&e.message?e.message:String(e)));
+ }finally{
+  button.disabled=false;button.textContent="Import spreadsheet";
+ }
+});
 client.auth.getSession().then(({data})=>{if(data.session)startSession(data.session.user);else note("Ready. Sign in using your store account.")})
 </script>
 </body></html>
