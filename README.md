@@ -8,7 +8,8 @@ Android POS starter app for shared inventory between an owner and staff accounts
 - Owner product create, edit and delete.
 - Staff product browsing and one-item sale action.
 - Realtime product change subscription.
-- Excel (.xlsx/.xls) and CSV spreadsheet import.
+- Smart import preview for JPG/JPEG/PNG, PDF, XLS/XLSX and CSV using browser OCR/text extraction.
+- Owner category selection, existing-product comparison, per-row price/stock choices, duplicate matching and explicit confirmation before database upsert.
 - Product image URL field.
 - GitHub Actions debug APK build (no Android Studio required).
 
@@ -34,10 +35,11 @@ Never put a Supabase `service_role` or secret key in the Android app. The publis
 This workflow creates a debug/test APK, not a signed production release. A release build needs a securely managed signing key and additional release configuration.
 
 ## Current limitations
-- Spreadsheet import supports XLSX, XLS and CSV with columns `name`, `price`, and `stock`; optional columns are `category`, `model`, `cost`, and `image_url`.
+- Spreadsheet imports expect headers `name`, `price`, and `stock`; optional headers include `model` and `cost`. Image/PDF OCR currently handles clearly separated text rows; complex layouts, handwriting, and uncertain OCR require manual checking and are not guaranteed to extract perfectly. No rows are saved before owner confirmation.
+- The exact supplied Guru logo image is not in the repository files currently available to this session, so branding asset restoration remains blocked until the original image is provided.
 - Product images are currently stored as URLs; direct image upload to Supabase Storage is not implemented.
 - Offline editing, receipt printing, barcode scanning, tax/invoice configuration and full sales history are not implemented.
-- The app has not yet passed a successful Android build or two-device end-to-end test. Do not treat it as production-ready until those checks pass.
+- The smart importer has not yet passed device-level tests for each file format or two-device end-to-end tests. The current APK build is a debug/test build. Do not treat it as production-ready until those checks pass.
 
 ## Key files
 - `supabase_schema.sql` — database schema and row-level security
