@@ -3,7 +3,7 @@ name: Build Guru Electronic POS APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/safe-import-and-branding ]
   workflow_dispatch:
 
 permissions:
